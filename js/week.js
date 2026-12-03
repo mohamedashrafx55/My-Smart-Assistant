@@ -36,7 +36,8 @@ function ensure(){
   if (!weekStart) weekStart = startOfWeek(new Date());
   if (!selKey) selKey = todayKey();
 }
-const mode = () => wk().mode === 'week' ? 'week' : (wk().mode === 'routine' && !(S().routine && S().routine.off) ? 'routine' : 'day');
+const mode = () => S().ui.hometab === 'routine' ? 'routine' : (wk().mode === 'week' ? 'week' : 'day');   /* the routine is its own home tab; Day/Week are the two modes of the weekly table */
+const rtOff = () => !!(S().routine && S().routine.off);
 const persist = () => { MSA.save(); MSA.updateCounts && MSA.updateCounts(); };
 
 /* ---------- rows ---------- */
@@ -79,7 +80,8 @@ function widgetHTML(){
   const vis = l => hideDone ? l.filter(x => !isDone(x)) : l;
   if (m === 'routine') {
     const l = vis(rtl);
-    body += '<div class="wk-sec rt-sec"><div class="wk-sh"><b>' + I('repeat', 'sm') + ' ' + esc(MSA.sched.name()) + '</b><span class="wk-n">' + rtl.filter(isDone).length + '/' + rtl.length + '</span><button class="btn sm ghost" data-wk="routine">' + I('pencil', 'sm') + esc(T('تعديل الروتين', 'Edit routine')) + '</button></div>' +
+    if (rtOff()) body += '<div class="wk-sec rt-sec"><div class="wk-empty">' + esc(T('الروتين متوقف حاليًا.', 'The routine is currently off.')) + '<br><button class="btn sm primary" style="margin-top:10px" data-wk="routine">' + I('repeat', 'sm') + esc(T('تشغيل / تعديل الروتين', 'Turn on / edit routine')) + '</button></div></div>';
+    else body += '<div class="wk-sec rt-sec"><div class="wk-sh"><b>' + I('repeat', 'sm') + ' ' + esc(MSA.sched.name()) + '</b><span class="wk-n">' + rtl.filter(isDone).length + '/' + rtl.length + '</span><button class="btn sm ghost" data-wk="routine">' + I('pencil', 'sm') + esc(T('تعديل الروتين', 'Edit routine')) + '</button></div>' +
       '<div class="hint rt-hint">' + esc(T('بتتكرر كل يوم من نفسها — مش بتظهر في أيام الجدول. علّم اللي خلّصته النهارده وهترجع بكرة جديدة.', 'These repeat on their own every day and are not listed under each day. Tick what you did today; it comes back fresh tomorrow.')) + '</div>' +
       (l.length ? l.map(x => rowHTML(x)).join('') : '<div class="wk-empty">' + esc(T('مفيش بنود — اضغط «تعديل الروتين» وضيف بنودك', 'No items — press “Edit routine” to add yours')) + '</div>') + '</div>';
     const cf = MSA.sched.dayConflicts(todayKey());
@@ -96,16 +98,16 @@ function widgetHTML(){
     const u = undated(); if (u.length) body += secHTML(T('بدون تاريخ', 'No date'), '', u.map(x => rowHTML(x)));
   }
   const dailyOn = daily().on;
-  return '<div class="wk-head"><div class="wk-ttl">' + I('checks', 'sm') + '<h3>' + esc(T('جدول المهام الأسبوعي', 'Weekly to-do')) + '</h3></div>' +
-    '<div class="wk-nav"><button class="icon-btn sm" data-wk="prev" aria-label="prev">' + I('chev-r', 'sm flip') + '</button><button class="btn sm" data-wk="thisweek">' + esc(range) + '</button><button class="icon-btn sm" data-wk="next" aria-label="next">' + I('chev-l', 'sm flip') + '</button></div></div>' +
+  return '<div class="wk-head"><div class="wk-ttl">' + (m === 'routine' ? I('repeat', 'sm') + '<h3>' + esc(MSA.sched.name()) + '</h3>' : I('checks', 'sm') + '<h3>' + esc(T('جدول المهام الأسبوعي', 'Weekly to-do')) + '</h3>') + '</div>' +
+    (m === 'routine' ? '<div class="wk-nav"><button class="btn sm" data-wk="routine">' + I('pencil', 'sm') + esc(T('تعديل الروتين', 'Edit routine')) + '</button></div></div>' : '<div class="wk-nav"><button class="icon-btn sm" data-wk="prev" aria-label="prev">' + I('chev-r', 'sm flip') + '</button><button class="btn sm" data-wk="thisweek">' + esc(range) + '</button><button class="icon-btn sm" data-wk="next" aria-label="next">' + I('chev-l', 'sm flip') + '</button></div></div>') +
     '<div class="wk-bar"><i style="width:' + pct + '%"></i></div><div class="wk-sub"><span>' + esc(T(done + ' من ' + tot + ' اتعملت', done + ' of ' + tot + ' done')) + '</span><span class="wk-tools">' +
-      '<div class="seg" role="group"><button data-wk="mode" data-m="day" class="' + (m === 'day' ? 'on' : '') + '">' + esc(T('يوم', 'Day')) + '</button><button data-wk="mode" data-m="week" class="' + (m === 'week' ? 'on' : '') + '">' + esc(T('أسبوع', 'Week')) + '</button>' + (S().routine && S().routine.off ? '<button data-wk="routine" class="rt-tab" title="' + esc(T('الروتين متوقف — اضغط لتشغيله', 'Routine is off — press to turn it on')) + '">' + I('repeat', 'sm') + '<span class="rt-nm">' + esc(MSA.sched.name()) + '</span></button>' : '<button data-wk="mode" data-m="routine" class="rt-tab' + (m === 'routine' ? ' on' : '') + '" title="' + esc(MSA.sched.name()) + '">' + I('repeat', 'sm') + '<span class="rt-nm">' + esc(MSA.sched.name()) + '</span></button>') + '</div>' +
+      (m === 'routine' ? '' : '<div class="seg" role="group"><button data-wk="mode" data-m="day" class="' + (m === 'day' ? 'on' : '') + '">' + esc(T('يوم', 'Day')) + '</button><button data-wk="mode" data-m="week" class="' + (m === 'week' ? 'on' : '') + '">' + esc(T('أسبوع', 'Week')) + '</button></div>') +
       '<button class="icon-btn sm' + (hideDone ? ' on' : '') + '" data-wk="hidedone" title="' + esc(T('إخفاء المكتملة', 'Hide completed')) + '" aria-label="hide done">' + I(hideDone ? 'eye-off' : 'eye', 'sm') + '</button>' +
       '<button class="icon-btn sm' + (dailyOn ? ' on' : '') + '" data-wk="alert" title="' + esc(T('التنبيه اليومي', 'Daily alert')) + '" aria-label="alert">' + I('bell', 'sm') + '</button></span></div>' +
     (m === 'routine' ? '' : '<div class="wk-days">' + chips + '</div>') +
     (m === 'routine' ? '' : '<div class="wk-add"><input id="wkIn" dir="auto" maxlength="200" placeholder="' + esc(T('أضف مهمة لـ ' + (selKey === tk ? 'النهارده' : fmt(parseKey(selKey), { weekday: 'long' })) + '…', 'Add a task for ' + (selKey === tk ? 'today' : fmt(parseKey(selKey), { weekday: 'long' })) + '…')) + '"><input id="wkTm" type="time" aria-label="' + esc(T('الوقت (اختياري)', 'Time (optional)')) + '"><button class="btn sm primary" data-wk="add">' + I('plus', 'sm') + '</button><button class="btn sm" data-wk="full" title="' + esc(T('تفاصيل كاملة (أولوية، تذكير، تكرار…)', 'Full details (priority, reminder, repeat…)')) + '">' + I('pencil', 'sm') + '</button></div>') +
     '<div class="wk-list">' + body + '</div>' +
-    '<div class="wk-foot"><button class="btn sm ghost" data-wk="clear">' + I('trash', 'sm') + esc(T('مسح المكتملة', 'Clear completed')) + '</button><button class="btn sm ghost" data-wk="all">' + esc(T('كل المهام والملاحظات', 'All tasks & notes')) + I('chev-l', 'sm flip') + '</button></div>';
+    (m === 'routine' ? '' : '<div class="wk-foot"><button class="btn sm ghost" data-wk="clear">' + I('trash', 'sm') + esc(T('مسح المكتملة', 'Clear completed')) + '</button><button class="btn sm ghost" data-wk="all">' + esc(T('كل المهام والملاحظات', 'All tasks & notes')) + I('chev-l', 'sm flip') + '</button></div>');
 }
 function redraw(){ if (!wEl || !document.body.contains(wEl)) return; const f = document.activeElement, keep = f && f.id === 'wkIn' ? f.value : null, tm = $('#wkTm', wEl) ? $('#wkTm', wEl).value : ''; wEl.innerHTML = widgetHTML(); const i = $('#wkIn', wEl); if (keep !== null) { i.value = keep; i.focus(); } if (tm && $('#wkTm', wEl)) $('#wkTm', wEl).value = tm; tabsUpdate(); }
 const byId = id => S().tasks.find(x => x.id === id);
@@ -183,17 +185,18 @@ function payHTML(){
 }
 
 /* ---------- home tabs: Tasks | Payments ---------- */
-const homeTab = () => { const t = S().ui.hometab; return t === 'tasks' || t === 'pay' ? t : ''; };
+const homeTab = () => { const t = S().ui.hometab; return t === 'tasks' || t === 'routine' || t === 'pay' ? t : ''; };
 function tabsInner(){
-  const sm = summary(), o = plus.outstanding ? plus.outstanding() : { n: 0, egp: 0 }, cur = homeTab();
-  return '<button class="htab' + (cur === 'tasks' ? ' on' : '') + '" data-ht="tasks" aria-pressed="' + (cur === 'tasks') + '">' + I('checks', 'sm') + '<span class="htab-t">' + esc(T('جدول المهام', 'Weekly tasks')) + '</span>' + (sm.n ? '<span class="htab-n">' + sm.n + '</span>' : '') + '</button>' +
-    '<button class="htab' + (cur === 'pay' ? ' on' : '') + '" data-ht="pay" aria-pressed="' + (cur === 'pay') + '">' + I('check-c', 'sm') + '<span class="htab-t">' + esc(T('المدفوعات', 'Payments')) + '</span>' + (o.n ? '<span class="htab-n" dir="ltr">' + plus.fmt0(o.egp) + '</span>' : '') + '</button>';
+  const sm = summary(), o = plus.outstanding ? plus.outstanding() : { n: 0, egp: 0 }, cur = homeTab(), rl = rtOff() ? [] : routineList(), rt = { n: rl.length, d: rl.filter(isDone).length };
+  return '<button class="htab' + (cur === 'tasks' ? ' on' : '') + '" data-ht="tasks" title="' + esc(T('جدول المهام', 'Weekly tasks')) + '" aria-pressed="' + (cur === 'tasks') + '">' + I('checks', 'sm') + '<span class="htab-t">' + esc(T('جدول المهام', 'Weekly tasks')) + '</span>' + (sm.n ? '<span class="htab-n">' + sm.n + '</span>' : '') + '</button>' +
+    '<button class="htab' + (cur === 'routine' ? ' on' : '') + '" data-ht="routine" title="' + esc(MSA.sched ? MSA.sched.name() : T('الروتين اليومي', 'Daily routine')) + '" aria-pressed="' + (cur === 'routine') + '">' + I('repeat', 'sm') + '<span class="htab-t">' + esc(MSA.sched ? MSA.sched.name() : T('الروتين اليومي', 'Daily routine')) + '</span>' + (rt.n ? '<span class="htab-n">' + rt.d + '/' + rt.n + '</span>' : '') + '</button>' +
+    '<button class="htab' + (cur === 'pay' ? ' on' : '') + '" data-ht="pay" title="' + esc(T('المدفوعات', 'Payments')) + '" aria-pressed="' + (cur === 'pay') + '">' + I('check-c', 'sm') + '<span class="htab-t">' + esc(T('المدفوعات', 'Payments')) + '</span>' + (o.n ? '<span class="htab-n" dir="ltr">' + plus.fmt0(o.egp) + '</span>' : '') + '</button>';
 }
 function tabsUpdate(){ const t = document.getElementById('wkTabs'); if (t) t.innerHTML = tabsInner(); }
 function applyTab(){
   const cur = homeTab(), b = document.getElementById('wkBoard'), p = document.getElementById('wkPay');
-  if (b) b.hidden = cur !== 'tasks'; if (p) p.hidden = cur !== 'pay';
-  tabsUpdate(); if (cur === 'tasks') redraw();
+  if (b) b.hidden = cur !== 'tasks' && cur !== 'routine'; if (p) p.hidden = cur !== 'pay';
+  tabsUpdate(); if (cur === 'tasks' || cur === 'routine') redraw();
 }
 
 /* ---------- mount on the home screen ---------- */

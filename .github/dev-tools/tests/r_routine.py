@@ -28,13 +28,13 @@ async def main():
             t2=await pg.inner_text('body'); ok('routine not in '+v+' view','تعلم (عدلتها)' not in t2)
         await pg.evaluate("MSA.state.ui.tasksView='list';MSA.go('home')"); await pg.wait_for_timeout(500)
         # tab: rename, tick, next-day roll
-        await pg.evaluate("MSA.state.ui.hometab='tasks';MSA.state.ui.wk={mode:'routine'};MSA.save();MSA.rerender()"); await pg.wait_for_timeout(500)
-        ok('routine tab shows both items, Repeat icon',await pg.evaluate("document.querySelectorAll('.rt-sec .wk-t').length===2&&!!document.querySelector('.rt-tab svg')"))
+        await pg.evaluate("MSA.state.ui.hometab='routine';MSA.save();MSA.rerender()"); await pg.wait_for_timeout(500)
+        ok('routine tab shows both items, Repeat icon',await pg.evaluate("document.querySelectorAll('.rt-sec .wk-t').length===2&&!!document.querySelector('.htab[data-ht=routine] svg')"))
         await pg.click('.rt-sec .wk-t .cb'); await pg.wait_for_timeout(300)
         ok('ticking marks it done for today (stays as a repeating item)',await pg.evaluate("MSA.state.tasks.filter(x=>x.routine&&x.status==='done').length===1&&MSA.state.tasks.filter(x=>x.routine).length===2"))
         await pg.click('[data-wk=routine]'); await pg.wait_for_timeout(300)
         await pg.fill('#rtName','عاداتي'); await pg.click('button.primary:has-text("حفظ")'); await pg.wait_for_timeout(400)
-        ok('tab can be renamed',await pg.evaluate("document.querySelector('.rt-nm').textContent==='عاداتي'&&MSA.sched.name()==='عاداتي'"))
+        ok('tab can be renamed',await pg.evaluate("document.querySelector('.htab[data-ht=routine] .htab-t').textContent==='عاداتي'&&MSA.sched.name()==='عاداتي'"))
         await pg.fill('#rtName','') if False else None
         # next day: yesterday's tick resets and date rolls to today
         await pg.evaluate("(()=>{const y=new Date();y.setDate(y.getDate()-1);const k=MSA.u.dateKey(y);MSA.state.tasks.filter(x=>x.routine).forEach(x=>{x.rday=k;x.status='done';x.completedAt=Date.now()-864e5*1.2});MSA.sched.ensure()})()")

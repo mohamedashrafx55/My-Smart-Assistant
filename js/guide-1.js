@@ -17,7 +17,7 @@ D.push(
             ['الرقم على كل بلاطة بيوريك الحالة بسرعة (كام مشروع شغّال، كام مهمة مفتوحة…).', 'The badge on each tile shows the status at a glance (how many projects running, open tasks…).'],
             ['من أي قسم ارجع للرئيسية بزرار [[الرئيسية]] اللي بيظهر فوق.', 'From any section go back with the [[Home]] button that appears on top.']] },
   { id: 'quick', h: ['البحث وجدول الأسبوع والمدفوعات', 'Search, weekly board and payments'], img: 'home_week', go: 'home',
-    p: ['تحت الترحيب في الرئيسية: خانة بحث شامل، وزرارين سريعين: [[جدول المهام]] و[[المدفوعات]]، وتحتهم لوحة أسبوعك.', 'Under the greeting: a global search box, two quick buttons ([[Weekly tasks]] and [[Payments]]), and your week board below them.'],
+    p: ['تحت الترحيب في الرئيسية: خانة بحث شامل، وتلات تبويبات: [[جدول المهام]] و[[الروتين اليومي]] و[[المدفوعات]]، وتحتهم لوحة أسبوعك.', 'Under the greeting: a global search box, three tabs ([[Weekly tasks]], [[Daily routine]] and [[Payments]]), and your week board below them.'],
     steps: [['اكتب في خانة البحث (أو اضغط `Ctrl + K` على الكمبيوتر) وهتلاقي مشاريع ومهام وعملاء وخطوات وملاحظات في نتيجة واحدة. اضغط على أي نتيجة وهتفتح مباشرة.', 'Type in the search box (or press `Ctrl + K` on a computer) and you get projects, tasks, clients, steps and notes in one result list. Tap a result to open it directly.'],
             ['لوحة الأسبوع بتعرض مهامك على الأيام، تقدر تبدّل بين [[يوم]] و[[أسبوع]] وتتنقل بالأسهم وتخفي المنتهي.', 'The week board lays your tasks over the days; switch between [[Day]] and [[Week]], move with the arrows and hide completed ones.'],
             ['زرار [[المدفوعات]] بيوريك إجمالي اللي لسه ماتحصّلش وبيفتحلك شاشة المستحقات.', 'The [[Payments]] button shows the total still uncollected and opens the dues screen.']],

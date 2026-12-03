@@ -16,14 +16,14 @@ async def main():
         await pg.evaluate("MSA.state.ui.wk={mode:'day'};MSA.save();MSA.rerender()"); await pg.wait_for_timeout(400)
         txt=await pg.inner_text('#wkBoard')
         ok('routine hidden by default: not mixed with normal tasks',('نوم' not in txt) and ('وقت الأسرة' not in txt),txt[:200])
-        ok('routine tab with Repeat icon exists in the weekly table',await pg.evaluate("!!document.querySelector('.rt-tab svg')&&document.querySelector('.rt-nm').textContent==='الروتين اليومي'"))
-        await pg.click('.rt-tab'); await pg.wait_for_timeout(300)
+        ok('routine tab with Repeat icon exists in the weekly table',await pg.evaluate("!!document.querySelector('.htab[data-ht=routine] svg')&&document.querySelector('.htab[data-ht=routine] .htab-t').textContent==='الروتين اليومي'"))
+        await pg.click('.htab[data-ht=routine]'); await pg.wait_for_timeout(300)
         txt=await pg.inner_text('#wkBoard')
         ok('weekly board shows routine ranges',('17:30–18:30' in txt or '17:30' in txt) and 'نوم' in txt,txt[:300])
         ok('routine tab hides day chips + add box',await pg.evaluate("!document.querySelector('.wk-days')&&!document.querySelector('#wkIn')"))
         ok('routine counted 0/7 in the tab',await pg.evaluate("document.querySelector('.rt-sec .wk-n').textContent==='0/7'"))
         ok('routine not counted as overdue',await pg.evaluate("(()=>{const y=new Date(Date.now()-864e5*2),k=MSA.u.dateKey(y);const x=MSA.tasksApi.blank({title:'قديم',due:k+'T10:00',start:k+'T09:00'});x.routine='zz';x.rday=k;MSA.state.tasks.push(x);MSA.rerender();const a=document.querySelector('#wkBoard').innerText.includes('متأخرة');return !a})()"))
-        await pg.click('[data-wk=mode][data-m=day]'); await pg.wait_for_timeout(300)
+        await pg.click('.htab[data-ht=tasks]'); await pg.wait_for_timeout(300)
         # ---- conflicts
         k=await pg.evaluate("MSA.u.dateKey(new Date())")
         c=await pg.evaluate("""(k)=>{const mk=(s,d)=>({id:'zz',type:'task',title:'اجتماع',start:k+'T'+s,due:k+'T'+d,status:'todo'});
@@ -65,7 +65,7 @@ async def main():
         await pg.click('.wk-t[data-id="%s"] .wk-sub-i:nth-child(2) span'%await pg.evaluate("window.__sx")); await pg.wait_for_timeout(300)
         ok('clicking the sub-task text toggles it and does not open the editor',await pg.evaluate("(()=>{const x=MSA.state.tasks.find(t=>t.id===window.__sx);return x.checklist[1].done&&!document.querySelector('#tTitle')})()"))
         # ---- routine manager
-        await pg.click('.rt-tab'); await pg.wait_for_timeout(250); await pg.click('[data-wk=routine]'); await pg.wait_for_timeout(400)
+        await pg.click('.htab[data-ht=routine]'); await pg.wait_for_timeout(250); await pg.click('.wk-nav [data-wk=routine]'); await pg.wait_for_timeout(400)
         ok('manager lists 7 items',await pg.evaluate("document.querySelectorAll('.rt-row').length===7"))
         await pg.evaluate("(()=>{const i=document.querySelectorAll('.rt-row [data-f=title]')[2];i.value='كورس مونتاج';i.dispatchEvent(new Event('input',{bubbles:true}));const f=document.querySelectorAll('.rt-row [data-f=from]')[3];f.value='21:00';f.dispatchEvent(new Event('input',{bubbles:true}))})()")
         w=await pg.evaluate("(()=>{const w=document.querySelector('#rtWarn');return [w.hidden,w.textContent]})()")
@@ -115,7 +115,7 @@ async def main():
         # deterministic ids + off/on
         ok('routine task ids are unique and deterministic',await pg.evaluate("(()=>{const ids=MSA.state.tasks.filter(x=>x.routine).map(x=>x.id);return new Set(ids).size===ids.length&&ids.every(i=>i.startsWith('rt_'))})()"))
         await pg.evaluate("MSA.state.ui.hometab='tasks';MSA.go('home')"); await pg.wait_for_timeout(600)
-        await pg.evaluate("MSA.state.ui.wk={mode:'routine'};MSA.save();MSA.rerender()"); await pg.wait_for_timeout(500)
+        await pg.evaluate("MSA.state.ui.hometab='routine';MSA.save();MSA.rerender()"); await pg.wait_for_timeout(500)
         ok('routine tab stays open after reload of the view',await pg.evaluate("!!document.querySelector('.rt-sec')"))
         await pg.click('[data-wk=routine]'); await pg.wait_for_timeout(400)
         await pg.click('button:has-text("إيقاف الروتين")'); await pg.wait_for_timeout(400)
