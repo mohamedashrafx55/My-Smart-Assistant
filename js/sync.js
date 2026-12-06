@@ -25,7 +25,7 @@ function payload(){
   return st;
 }
 const hashOf = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h + ':' + s.length; };
-const DEVICE_SET = ['theme', 'lang', 'accent', 'intro', 'backup'];   /* appearance / language / backup choices stay per device */
+const DEVICE_SET = ['theme', 'lang', 'accent', 'intro', 'backup', 'updates'];   /* appearance / language / backup choices stay per device */
 const SECRET = /key|token|secret|pass/i;
 function apply(remote){
   const cur = S(), keepTop = { security: cur.security, ui: cur.ui, seeded: cur.seeded };
@@ -82,7 +82,7 @@ const remoteMeta = async () => { const j = await (await api(ST + '?select=rev,de
 const remoteFull = async () => { const j = await (await api(ST + '?select=*&user_id=eq.' + cfg.uid)).json(); return j[0] || null; };
 
 /* ---------- state machine ---------- */
-let busy = false, applying = false, timer = null, pollT = null, lastErr = '', fails = 0, lastFail = 0;
+let busy = false, applying = false, timer = null, pollT = null, filesT = null, again = 0, tickN = 0, rt = null, rtOk = false, rtTimer = null, rtBeat = null, rtTok = '', rtTry = 0, lastErr = '', fails = 0, lastFail = 0;
 const listeners = new Set(); const emit = () => listeners.forEach(f => { try { f(); } catch (e) {} });
 const info = () => ({ linked: linked(), busy, err: lastErr, fails, lastFail, last: cfg.last || 0, email: cfg.email || '', auto: cfg.auto !== false, files: fileProg });
 const overlayOpen = () => !!(document.querySelector('#overlayRoot .overlay') || document.getElementById('msaBoard') || document.getElementById('lock'));
@@ -122,6 +122,8 @@ function ask3(row){
   });
 }
 async function syncState(force){
+  /* fast path: this device has unsynced edits and knows the cloud revision → one PATCH (the rev filter makes it a compare-and-swap) */
+  if (!force && cfg.rev && localDirty()) { if (await push(cfg.rev)) return 'pushed'; }
   const meta = await remoteMeta();
   if (!meta) { if (!(await push(0))) return syncState(force); return 'pushed'; }
   const dirty = localDirty();
@@ -186,7 +188,7 @@ async function syncFiles(){
 MSA.files.get = async function(id){
   const rec = await origGet(id);
   if (rec || !linked() || !navigator.onLine) return rec;
-  try { if (!metaCache) metaCache = await remoteFiles(); const m = metaCache.get(id); if (m && await downloadFile(id, m)) return await origGet(id); } catch (e) {}
+  try { if (!metaCache) metaCache = await remoteFiles(); let m = metaCache.get(id); if (!m) { metaCache = await remoteFiles(); m = metaCache.get(id); } if (m && await downloadFile(id, m)) return await origGet(id); } catch (e) {}
   return rec;
 };
 MSA.files.del = async function(id){
@@ -197,23 +199,74 @@ MSA.files.del = async function(id){
 /* ---------- running ---------- */
 async function run(opts){
   opts = opts || {};
-  if (!linked() || busy) return null;
+  if (!linked()) return null;
+  if (busy) { again = Math.max(again, opts.fast ? 1 : 2); return null; }   /* a change made while a run is in flight is picked up right after it */
   if (!navigator.onLine) { lastErr = 'offline'; emit(); return null; }
   busy = true; emit(); let res = null;
-  try { const st = await syncState(opts.force); const fr = await syncFiles(); res = { state: st, files: fr }; lastErr = ''; fails = 0; if (st !== 'deferred') { cfg.last = Date.now(); saveCfg(); } }
+  try {
+    const st = await syncState(opts.force);
+    let fr = null;
+    if (!opts.fast) fr = await syncFiles();
+    else if (st !== 'same') { clearTimeout(filesT); filesT = setTimeout(() => run(), 2500); }   /* attachments follow the data a moment later */
+    res = { state: st, files: fr }; lastErr = ''; fails = 0;
+    if (st !== 'deferred') { cfg.last = Date.now(); saveCfg(); } else setTimeout(() => run({ fast: true }), 2500);
+  }
   catch (e) { console.warn('sync', e); lastErr = e.auth ? 'auth' : (e.message || 'error'); fails++; lastFail = Date.now(); res = { error: lastErr }; }
-  busy = false; fileProg = null; emit(); return res;
+  busy = false; fileProg = null; emit();
+  if (again && !(res && res.error)) { const a = again; again = 0; setTimeout(() => run(a > 1 ? {} : { fast: true }), 60); } else again = 0;
+  return res;
 }
-function scheduleSoon(ms){ if (!linked() || cfg.auto === false) return; clearTimeout(timer); timer = setTimeout(() => run(), ms || 4000); }
+function scheduleSoon(ms){ if (!linked() || cfg.auto === false) return; clearTimeout(timer); timer = setTimeout(() => run({ fast: true }), ms || 350); }
 const _save = MSA.save;
 MSA.save = function(){ const r = _save.apply(this, arguments); if (linked() && !applying && cfg.auto !== false) scheduleSoon(); return r; };
-function startPolling(){
-  clearInterval(pollT); if (!linked()) return;
-  pollT = setInterval(() => { if (!document.hidden && cfg.auto !== false) run(); }, 45000);
+/* ---------- receiving changes: Supabase Realtime (push) + a light rev check as a safety net ---------- */
+function rtClose(){ clearTimeout(rtTimer); clearInterval(rtBeat); rtOk = false; if (rt) { const w = rt; rt = null; w.onclose = w.onerror = w.onmessage = null; try { w.close(); } catch (e) {} } }
+function rtOpen(){
+  if (!linked() || cfg.auto === false || rt || typeof WebSocket === 'undefined') return;
+  let ws;
+  try { ws = new WebSocket(base().replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(cfg.key) + '&vsn=1.0.0'); } catch (e) { return; }
+  rt = ws; let n = 0; const topic = 'realtime:msa-' + cfg.device;
+  const send = (event, payload, tp) => { try { if (ws.readyState === 1) ws.send(JSON.stringify({ topic: tp || topic, event, payload, ref: String(++n), join_ref: '1' })); } catch (e) {} };
+  ws.onopen = async () => {
+    try { const t = await auth(); rtTok = t; send('phx_join', { config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: [{ event: '*', schema: 'public', table: 'msa_state', filter: 'user_id=eq.' + cfg.uid }] }, access_token: t }); }
+    catch (e) { try { ws.close(); } catch (x) {} return; }
+    rtBeat = setInterval(async () => {
+      send('heartbeat', {}, 'phoenix');
+      try { const t = await auth(); if (t !== rtTok) { rtTok = t; send('access_token', { access_token: t }); } } catch (e) {}
+    }, 25000);
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.event === 'phx_reply' && m.topic === topic) { if (m.payload && m.payload.status === 'ok') { rtOk = true; rtTry = 0; emit(); } else { rtOk = false; } }
+    else if (m.event === 'postgres_changes') {
+      const rec = m.payload && m.payload.data && m.payload.data.record;
+      if (rec && rec.device === cfg.device && rec.rev === cfg.rev) return;   /* our own write coming back */
+      if (cfg.auto !== false) run({ fast: true });
+    }
+    else if (m.event === 'phx_error' || m.event === 'phx_close') { rtOk = false; }
+  };
+  const lost = () => { if (rt !== ws) return; clearInterval(rtBeat); rtOk = false; rt = null; rtTry++; rtTimer = setTimeout(rtOpen, Math.min(30000, 1500 * rtTry * rtTry)); };
+  ws.onclose = lost; ws.onerror = () => { try { ws.close(); } catch (e) {} };
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && linked() && cfg.auto !== false) setTimeout(() => run(), 800); });
-window.addEventListener('online', () => { if (linked() && cfg.auto !== false) setTimeout(() => run(), 1200); });
-setTimeout(() => { if (linked() && cfg.auto !== false) run(); startPolling(); }, 3500);
+async function quickCheck(){
+  if (busy || !linked() || !navigator.onLine) return;
+  try { const m = await remoteMeta(); if (m && m.rev !== cfg.rev) run({ fast: true }); else if (localDirty()) run({ fast: true }); } catch (e) { if (e.auth) { lastErr = 'auth'; emit(); } }
+}
+function startPolling(){
+  clearInterval(pollT); rtClose(); if (!linked()) return;
+  rtOpen();
+  /* every 3 s the cloud revision is compared (a few hundred bytes) while Realtime is not connected, every 30 s as a safety net when it is; every ~45 s a full run also syncs attachments */
+  pollT = setInterval(() => {
+    if (document.hidden || cfg.auto === false) return;
+    tickN++;
+    if (tickN % 15 === 0) run();
+    else if (!rtOk || tickN % 10 === 0) quickCheck();
+    if (!rt && !rtTimer) rtOpen();
+  }, 3000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && linked() && cfg.auto !== false) { setTimeout(() => run({ fast: true }), 300); if (!rt) rtOpen(); } });
+window.addEventListener('online', () => { if (linked() && cfg.auto !== false) { setTimeout(() => run(), 800); rtClose(); rtTry = 0; rtOpen(); } });
+setTimeout(() => { if (linked() && cfg.auto !== false) run(); startPolling(); }, 1500);
 
 /* ---------- connect / disconnect ---------- */
 async function connect(url, key, email, pw){
@@ -229,7 +282,7 @@ async function connect(url, key, email, pw){
   } catch (e) { cfg = old; saveCfg(); tok = null; throw e; }
   saveCfg(); startPolling(); emit();
 }
-function disconnect(){ clearTimeout(timer); clearInterval(pollT); const d = cfg.device; cfg = { device: d }; tok = null; metaCache = null; saveCfg(); emit(); }
+function disconnect(){ clearTimeout(timer); clearTimeout(filesT); clearInterval(pollT); rtClose(); const d = cfg.device; cfg = { device: d }; tok = null; metaCache = null; saveCfg(); emit(); }
 
 /* ---------- setup guide ---------- */
 const SQL = `create table if not exists public.msa_state (
@@ -251,6 +304,9 @@ drop policy if exists "own state" on public.msa_state;
 drop policy if exists "own files" on public.msa_files;
 create policy "own state" on public.msa_state for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 create policy "own files" on public.msa_files for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+do $$ begin
+  alter publication supabase_realtime add table public.msa_state;
+exception when duplicate_object then null; when undefined_object then null; end $$;
 insert into storage.buckets (id, name, public) values ('msa-files', 'msa-files', false) on conflict (id) do nothing;
 drop policy if exists "msa files read" on storage.objects;
 drop policy if exists "msa files write" on storage.objects;
@@ -315,5 +371,5 @@ MSA.wireSync = function(root, redraw){
   const stat = $('#syStat', root);
   if (stat) { const f = () => { if (!document.body.contains(stat)) { listeners.delete(f); return; } stat.textContent = describe(); }; listeners.add(f); }
 };
-MSA.sync = { listen: f => { listeners.add(f); return () => listeners.delete(f); }, run, connect, disconnect, info, _cfg: () => cfg, _payload: payload, _merge: mergeStates };
+MSA.sync = { live: () => rtOk, dirty: localDirty, listen: f => { listeners.add(f); return () => listeners.delete(f); }, run, connect, disconnect, info, _cfg: () => cfg, _payload: payload, _merge: mergeStates };
 })();

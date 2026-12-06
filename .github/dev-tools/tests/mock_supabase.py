@@ -1,10 +1,20 @@
 """Minimal in-memory imitation of the Supabase endpoints sync.js uses (auth, PostgREST tables, storage). For tests only."""
-import json, re, sys, threading, uuid
+import base64, hashlib, json, re, struct, sys, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 UID='11111111-1111-1111-1111-111111111111'
 DB={'state':{},'files':{},'objs':{},'refresh':{},'log':[]}
 LOCK=threading.Lock()
+SOCKS=[]   # joined realtime sockets: (wfile, topic)
+def ws_frame(txt):
+    b=txt.encode(); n=len(b)
+    h=b'\x81'+(bytes([n]) if n<126 else b'\x7e'+struct.pack('>H',n) if n<65536 else b'\x7f'+struct.pack('>Q',n))
+    return h+b
+def broadcast(rec):
+    msg=json.dumps({'topic':'x','event':'postgres_changes','payload':{'data':{'type':'UPDATE','table':'msa_state','record':{k:v for k,v in rec.items() if k!='data'}}},'ref':None})
+    for w,t in list(SOCKS):
+        try: w.write(ws_frame(msg.replace('"x"',json.dumps(t),1))); w.flush()
+        except Exception: pass
 class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def cors(self):
@@ -18,13 +28,43 @@ class H(BaseHTTPRequestHandler):
         a=self.headers.get('Authorization','')
         return a=='Bearer tok-'+UID and not DB.get('revoked')
     def do_OPTIONS(self): self.send_response(204); self.cors(); self.send_header('Content-Length','0'); self.end_headers()
+    def ws(self):
+        if DB.get('norealtime'): return self.out(404,{'message':'realtime off'})
+        k=self.headers.get('Sec-WebSocket-Key',''); acc=base64.b64encode(hashlib.sha1((k+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode()).digest()).decode()
+        self.send_response(101); self.send_header('Upgrade','websocket'); self.send_header('Connection','Upgrade'); self.send_header('Sec-WebSocket-Accept',acc); self.end_headers()
+        me=None
+        try:
+            while True:
+                h=self.rfile.read(2)
+                if len(h)<2: break
+                op=h[0]&15; n=h[1]&127
+                if n==126: n=struct.unpack('>H',self.rfile.read(2))[0]
+                elif n==127: n=struct.unpack('>Q',self.rfile.read(8))[0]
+                mk=self.rfile.read(4); d=bytearray(self.rfile.read(n))
+                for i in range(n): d[i]^=mk[i%4]
+                if op==8: break
+                if op!=1: continue
+                m=json.loads(d.decode())
+                with LOCK: DB['log'].append(('WS',m.get('event')))
+                if m.get('event')=='phx_join':
+                    me=(self.wfile,m['topic']); SOCKS.append(me)
+                    self.wfile.write(ws_frame(json.dumps({'topic':m['topic'],'event':'phx_reply','payload':{'status':'ok','response':{}},'ref':m.get('ref')}))); self.wfile.flush()
+        except Exception: pass
+        finally:
+            if me in SOCKS: SOCKS.remove(me)
+        self.close_connection=True
     def handle_any(self,m):
-        u=urlparse(self.path); q=parse_qs(u.query); p=u.path; b=self.body()
+        u=urlparse(self.path); q=parse_qs(u.query); p=u.path
+        if p=='/realtime/v1/websocket' and self.headers.get('Upgrade','').lower()=='websocket': return self.ws()
+        b=self.body()
         with LOCK:
             DB['log'].append((m,p))
+            if p=='/__norealtime': DB['norealtime']=True; return self.out(200,{})
+            if p=='/__state': return self.out(200,DB['state'])
             if p=='/__db': return self.out(200,{k:(list(v.keys()) if isinstance(v,dict) else v) for k,v in DB.items()})
             if p=='/__revoke': DB['revoked']=True; DB['refresh'].clear(); return self.out(200,{})
             if p=='/__reset':
+                DB['norealtime']=False
                 DB['revoked']=False
                 for k in ('state','files','objs','refresh'): DB[k].clear()
                 DB['log'].clear(); return self.out(200,{})
@@ -47,11 +87,11 @@ class H(BaseHTTPRequestHandler):
                 if m=='POST':
                     j=json.loads(b)
                     if UID in DB['state']: return self.out(409,{'message':'duplicate'})
-                    DB['state'][UID]=j; return self.out(201,[j])
+                    DB['state'][UID]=j; broadcast(j); return self.out(201,[j])
                 if m=='PATCH':
                     j=json.loads(b); cur=DB['state'].get(UID); want=int(q.get('rev',['eq.0'])[0].split('.')[1])
                     if not cur or cur['rev']!=want: return self.out(200,[])
-                    cur.update(j); return self.out(200,[cur])
+                    cur.update(j); broadcast(cur); return self.out(200,[cur])
             if p=='/rest/v1/msa_files':
                 if m=='GET':
                     return self.out(200,[v for k,v in sorted(DB['files'].items())])
